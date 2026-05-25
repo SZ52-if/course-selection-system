@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>学生选课管理系统</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body class="login-body">
+<div class="login-card">
+    <div class="login-icon">📚</div>
+    <h2>选课管理系统</h2>
+    <p class="login-subtitle">Student Course Selection System</p>
+
+    <div class="role-group" id="roleGroup">
+        <button class="role-option active" data-role="STUDENT">学生</button>
+        <button class="role-option" data-role="TEACHER">教师</button>
+        <button class="role-option" data-role="ADMIN">管理员</button>
+    </div>
+
+    <div class="form-group">
+        <label>用户名</label>
+        <div class="input-icon">
+            <span class="icon">👤</span>
+            <input type="text" id="username" placeholder="请输入用户名" autocomplete="username">
+        </div>
+    </div>
+
+    <div class="form-group">
+        <label>密码</label>
+        <div class="input-icon">
+            <span class="icon">🔒</span>
+            <input type="password" id="password" placeholder="请输入密码" autocomplete="current-password"
+                   onkeydown="if(event.key==='Enter')login()">
+        </div>
+    </div>
+
+    <div class="alert alert-error hidden" id="errorMsg"></div>
+
+    <button class="btn-login" onclick="login()" id="loginBtn">登 录</button>
+
+    <p class="login-tips">
+        admin / admin123 &nbsp;|&nbsp; s001 / student123 &nbsp;|&nbsp; t001 / teacher123
+    </p>
+</div>
+
+<script>
+let selectedRole = 'STUDENT';
+
+document.querySelectorAll('#roleGroup .role-option').forEach(btn => {
+    btn.addEventListener('click', function() {
+        document.querySelectorAll('#roleGroup .role-option').forEach(b => b.classList.remove('active'));
+        this.classList.add('active');
+        selectedRole = this.dataset.role;
+        document.getElementById('errorMsg').classList.add('hidden');
+    });
+});
+
+async function login() {
+    const username = document.getElementById('username').value.trim();
+    const password = document.getElementById('password').value.trim();
+    const errEl = document.getElementById('errorMsg');
+    const btn = document.getElementById('loginBtn');
+
+    if (!username || !password) {
+        errEl.textContent = '请输入用户名和密码';
+        errEl.classList.remove('hidden');
+        return;
+    }
+
+    btn.textContent = '登录中...';
+    btn.disabled = true;
+
+    try {
+        const r = await fetch('/api/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, password })
+        });
+        const res = await r.json();
+        if (res.code === 200) {
+            const user = res.data;
+            if (user.role !== selectedRole) {
+                errEl.textContent = '角色不匹配，请重新选择';
+                errEl.classList.remove('hidden');
+                btn.textContent = '登 录';
+                btn.disabled = false;
+                return;
+            }
+            localStorage.setItem('user', JSON.stringify(user));
+            const theme = localStorage.getItem('theme') || 'light';
+            document.documentElement.setAttribute('data-theme', theme);
+            if (user.role === 'ADMIN') location.href = '/admin.html';
+            else if (user.role === 'STUDENT') location.href = '/student.html';
+            else location.href = '/teacher.html';
+        } else {
+            errEl.textContent = res.message;
+            errEl.classList.remove('hidden');
+        }
+    } catch (e) {
+        errEl.textContent = '服务器连接失败，请检查后端是否启动';
+        errEl.classList.remove('hidden');
+    }
+    btn.textContent = '登 录';
+    btn.disabled = false;
+}
+</script>
+</body>
+</html>

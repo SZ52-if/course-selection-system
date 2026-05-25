@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>学生面板 - 选课管理系统</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
+
+<aside class="sidebar" id="sidebar">
+    <div class="sidebar-brand">
+        <div class="brand-icon">📚</div>
+        <div class="brand-text">
+            <h3>选课管理</h3>
+            <span>Student Panel</span>
+        </div>
+    </div>
+    <nav class="sidebar-nav">
+        <div class="nav-section">主菜单</div>
+        <a href="#" class="nav-link active" data-tab="dashboard" onclick="switchTab('dashboard')">
+            <span class="nav-icon">📊</span> 选课概览
+        </a>
+        <a href="#" class="nav-link" data-tab="available" onclick="switchTab('available')">
+            <span class="nav-icon">📖</span> 可选课程
+        </a>
+        <a href="#" class="nav-link" data-tab="mycourses" onclick="switchTab('mycourses')">
+            <span class="nav-icon">📝</span> 我的课程
+        </a>
+        <a href="#" class="nav-link" data-tab="grades" onclick="switchTab('grades')">
+            <span class="nav-icon">📄</span> 成绩查询
+        </a>
+        <a href="#" class="nav-link" data-tab="notices" onclick="switchTab('notices')">
+            <span class="nav-icon">📢</span> 公告通知
+        </a>
+    </nav>
+    <div class="sidebar-footer">
+        <button class="theme-toggle" onclick="toggleTheme()">
+            <span class="icon" id="themeIcon">🌙</span> 切换主题
+        </button>
+        <div class="user-badge">
+            <div class="user-avatar" id="avatarText">S</div>
+            <div class="user-meta">
+                <div class="name" id="sidebarUserName"></div>
+                <div class="role"><span id="sidebarCredits">已选: 0学分</span></div>
+            </div>
+            <button class="btn-icon" onclick="showPasswordModal()" title="修改密码">🔑</button>
+            <button class="btn-icon" onclick="logout()" title="退出">🚪</button>
+        </div>
+    </div>
+</aside>
+
+<main class="main-content">
+    <div class="page-header">
+        <div style="display:flex;align-items:center;gap:12px">
+            <button class="mobile-menu-btn" onclick="toggleSidebar()">☰</button>
+            <h2 id="pageTitle">选课概览</h2>
+        </div>
+    </div>
+
+    <!-- Dashboard -->
+    <div id="tab-dashboard" class="tab-content active">
+        <div class="stats-grid" id="dashStats"></div>
+        <div class="card">
+            <div class="card-header">📢 最新公告</div>
+            <div class="card-body" id="dashNotices"></div>
+        </div>
+    </div>
+
+    <!-- Available Courses -->
+    <div id="tab-available" class="tab-content">
+        <div class="toolbar">
+            <div class="search-box">
+                <span class="search-icon">🔍</span>
+                <input type="text" id="availSearch" placeholder="搜索课程名称或编号..." oninput="filterAvailable()">
+            </div>
+        </div>
+        <div class="course-grid" id="availableCourseGrid"></div>
+    </div>
+
+    <!-- My Courses -->
+    <div id="tab-mycourses" class="tab-content">
+        <div class="card">
+            <div class="card-body table-wrap">
+                <table>
+                    <thead><tr><th>编号</th><th>课程名称</th><th>教师</th><th>学分</th><th>时间</th><th>教室</th><th>选课时间</th><th>操作</th></tr></thead>
+                    <tbody id="myCourseTableBody"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Grades -->
+    <div id="tab-grades" class="tab-content">
+        <div class="card">
+            <div class="card-body table-wrap">
+                <table>
+                    <thead><tr><th>编号</th><th>课程名称</th><th>教师</th><th>学分</th><th>成绩</th><th>状态</th><th>选课时间</th></tr></thead>
+                    <tbody id="gradeTableBody"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Notices -->
+    <div id="tab-notices" class="tab-content">
+        <div class="notice-list" id="noticeList"></div>
+    </div>
+</main>
+
+<!-- Password Modal -->
+<div class="modal-overlay" id="passwordModal">
+    <div class="modal">
+        <h3>修改密码</h3>
+        <div class="form-group"><label>原密码</label><input type="password" id="oldPassword"></div>
+        <div class="form-group"><label>新密码</label><input type="password" id="newPassword" placeholder="至少6位"></div>
+        <div class="form-group"><label>确认新密码</label><input type="password" id="confirmPassword" placeholder="再次输入新密码"></div>
+        <div class="modal-actions">
+            <button class="btn btn-outline" onclick="closePasswordModal()">取消</button>
+            <button class="btn btn-primary" onclick="changePassword()">确认修改</button>
+        </div>
+    </div>
+</div>
+
+<div class="toast-container" id="toastContainer"></div>
+
+<script>
+const API = '/api';
+let currentUser = JSON.parse(localStorage.getItem('user') || 'null');
+if (!currentUser || currentUser.role !== 'STUDENT') { location.href = '/'; }
+
+let allCourses = [], mySelections = [];
+
+(function() {
+    const t = localStorage.getItem('theme') || 'light';
+    document.documentElement.setAttribute('data-theme', t);
+    const icon = document.getElementById('themeIcon');
+    if (icon) icon.textContent = t === 'dark' ? '☀️' : '🌙';
+})();
+
+document.getElementById('sidebarUserName').textContent = currentUser.name;
+document.getElementById('avatarText').textContent = currentUser.name.charAt(0);
+
+function toggleTheme() {
+    const current = document.documentElement.getAttribute('data-theme');
+    const next = current === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    localStorage.setItem('theme', next);
+    document.getElementById('themeIcon').textContent = next === 'dark' ? '☀️' : '🌙';
+}
+
+function toggleSidebar() {
+    document.getElementById('sidebar').classList.toggle('open');
+    document.getElementById('sidebarOverlay').classList.toggle('active');
+}
+
+function toast(msg, type) {
+    const container = document.getElementById('toastContainer');
+    const icons = { success: '✅', error: '❌', info: 'ℹ️' };
+    const el = document.createElement('div');
+    el.className = 'toast ' + type;
+    el.innerHTML = `<span class="toast-icon">${icons[type]}</span> ${msg}`;
+    container.appendChild(el);
+    setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 0.3s'; setTimeout(() => el.remove(), 300); }, 3000);
+}
+
+function logout() { fetch(API + '/auth/logout'); localStorage.clear(); location.href = '/'; }
+
+async function updateStats() {
+    try {
+        const r = await fetch(API + '/selections/credits/' + currentUser.id);
+        const res = await r.json();
+        if (res.code === 200) {
+            document.getElementById('sidebarCredits').textContent = '已选: ' + res.data.totalCredits + ' / ' + (currentUser.maxCredits||30) + '学分';
+        }
+    } catch(e) {}
+}
+
+function switchTab(tab) {
+    document.querySelectorAll('.nav-link').forEach(a => a.classList.remove('active'));
+    document.querySelector('[data-tab="' + tab + '"]').classList.add('active');
+    document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+    document.getElementById('tab-' + tab).classList.add('active');
+    const titles = { dashboard: '选课概览', available: '可选课程', mycourses: '我的课程', grades: '成绩查询', notices: '公告通知' };
+    document.getElementById('pageTitle').textContent = titles[tab];
+    if (tab === 'dashboard') loadDashboard();
+    else if (tab === 'available') loadAvailableCourses();
+    else if (tab === 'mycourses') loadMyCourses();
+    else if (tab === 'grades') loadGrades();
+    else if (tab === 'notices') loadNotices();
+    document.getElementById('sidebar').classList.remove('open');
+    document.getElementById('sidebarOverlay').classList.remove('active');
+}
+
+// ==================== Dashboard ====================
+async function loadDashboard() {
+    try {
+        const [creditsR, myR, courseR, noticeR] = await Promise.all([
+            fetch(API + '/selections/credits/' + currentUser.id),
+            fetch(API + '/selections/student/' + currentUser.id),
+            fetch(API + '/courses?open=true'),
+            fetch(API + '/notices')
+        ]);
+        const creditsD = await creditsR.json();
+        const myD = await myR.json();
+        const courseD = await courseR.json();
+        const noticeD = await noticeR.json();
+
+        const totalCredits = creditsD.code===200 ? creditsD.data.totalCredits : 0;
+        const activeSelections = myD.code===200 ? myD.data.filter(s=>s.status==='SELECTED') : [];
+        const availableCourses = courseD.code===200 ? courseD.data.length : 0;
+
+        document.getElementById('dashStats').innerHTML = `
+            <div class="stat-card"><div class="stat-icon blue">📊</div><div><div class="stat-value">${totalCredits}</div><div class="stat-label">已选学分 / ${currentUser.maxCredits||30}</div></div></div>
+            <div class="stat-card"><div class="stat-icon green">📝</div><div><div class="stat-value">${activeSelections.length}</div><div class="stat-label">已选课程数</div></div></div>
+            <div class="stat-card"><div class="stat-icon purple">📖</div><div><div class="stat-value">${availableCourses}</div><div class="stat-label">可选课程数</div></div></div>
+            <div class="stat-card"><div class="stat-icon orange">🏆</div><div><div class="stat-value">${myD.code===200?myD.data.filter(s=>s.grade!=null).length:0}</div><div class="stat-label">已有成绩</div></div></div>`;
+
+        if (noticeD.code===200 && noticeD.data.length>0) {
+            document.getElementById('dashNotices').innerHTML = noticeD.data.slice(0,5).map(n => `
+                <div class="notice-item" style="margin-bottom:8px">
+                    <div class="notice-title">📢 ${n.title}</div>
+                    <div class="notice-content">${n.content||''}</div>
+                    <div class="notice-footer"><span>${n.publisher?n.publisher.name:''} · ${n.createdAt?n.createdAt.substring(0,16).replace('T',' '):''}</span></div>
+                </div>`).join('');
+        } else {
+            document.getElementById('dashNotices').innerHTML = '<div class="empty-state"><p>暂无公告</p></div>';
+        }
+    } catch(e) { toast('加载失败', 'error'); }
+}
+
+// ==================== Available Courses ====================
+async function loadAvailableCourses() {
+    try {
+        const [courseR, myR] = await Promise.all([
+            fetch(API + '/courses?open=true'),
+            fetch(API + '/selections/student/' + currentUser.id)
+        ]);
+        const courseRes = await courseR.json();
+        const myRes = await myR.json();
+        if (courseRes.code===200) allCourses = courseRes.data;
+        if (myRes.code===200) mySelections = myRes.data;
+        renderAvailableCourses(allCourses);
+    } catch(e) { toast('加载失败', 'error'); }
+}
+
+function renderAvailableCourses(courses) {
+    const grid = document.getElementById('availableCourseGrid');
+    const selectedIds = mySelections.filter(s => s.status==='SELECTED').map(s => s.courseId);
+    if (!courses.length) {
+        grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1"><div class="empty-icon">📭</div><p>暂无可选课程</p></div>';
+        return;
+    }
+    grid.innerHTML = courses.map(c => {
+        const isSelected = selectedIds.includes(c.id);
+        const ratio = c.capacity ? c.enrolled / c.capacity : 0;
+        const barColor = ratio > 0.8 ? 'var(--danger)' : ratio > 0.5 ? 'var(--warning)' : 'var(--success)';
+        const canSelect = c.status==='OPEN' && c.enrolled < c.capacity && !isSelected;
+        return `
+        <div class="course-card">
+            <div class="course-code">${c.code||'NO CODE'}</div>
+            <div class="course-name">${c.name}</div>
+            <div class="course-meta">
+                <div class="course-meta-item"><span class="meta-icon">👨‍🏫</span> ${c.teacher?c.teacher.name:'-'}</div>
+                <div class="course-meta-item"><span class="meta-icon">🎯</span> ${c.credits} 学分</div>
+                <div class="course-meta-item"><span class="meta-icon">🕐</span> ${c.schedule||'待定'}</div>
+                <div class="course-meta-item"><span class="meta-icon">📍</span> ${c.classroom||'待定'}</div>
+            </div>
+            <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-secondary);margin-bottom:4px">
+                <span>已选 ${c.enrolled}/${c.capacity}</span>
+                <span>${Math.round(ratio*100)}%</span>
+            </div>
+            <div class="progress-bar"><div class="progress-fill" style="width:${Math.round(ratio*100)}%;background:${barColor}"></div></div>
+            ${isSelected
+                ? '<span class="badge badge-success" style="float:right">已选</span>'
+                : canSelect
+                    ? '<button class="btn btn-success btn-sm" style="float:right" onclick="selectCourse('+c.id+',\''+c.name+'\')">选课</button>'
+                    : '<button class="btn btn-sm" style="float:right" disabled>不可选</button>'}
+            <div style="clear:both"></div>
+        </div>`;
+    }).join('');
+}
+
+function filterAvailable() {
+    const kw = document.getElementById('availSearch').value.toLowerCase();
+    const filtered = kw ? allCourses.filter(c => c.name.toLowerCase().includes(kw) || (c.code&&c.code.toLowerCase().includes(kw))) : allCourses;
+    renderAvailableCourses(filtered);
+}
+
+async function selectCourse(courseId, courseName) {
+    if (!confirm('确认选修 "' + courseName + '" 吗？')) return;
+    try {
+        const r = await fetch(API + '/selections/select?studentId=' + currentUser.id + '&courseId=' + courseId, { method: 'POST' });
+        const res = await r.json();
+        if (res.code===200) { loadAvailableCourses(); updateStats(); toast('选课成功！', 'success'); }
+        else toast(res.message, 'error');
+    } catch(e) { toast('选课失败', 'error'); }
+}
+
+// ==================== My Courses ====================
+async function loadMyCourses() {
+    try {
+        const r = await fetch(API + '/selections/student/' + currentUser.id);
+        const res = await r.json();
+        const tbody = document.getElementById('myCourseTableBody');
+        if (res.code===200 && res.data.length>0) {
+            const active = res.data.filter(s => s.status==='SELECTED');
+            if (!active.length) {
+                tbody.innerHTML = '<tr><td colspan="8"><div class="empty-state"><div class="empty-icon">📝</div><p>暂无已选课程</p></div></td></tr>';
+                return;
+            }
+            tbody.innerHTML = active.map(s => `
+                <tr>
+                    <td><strong>${s.course?(s.course.code||'-'):'-'}</strong></td>
+                    <td>${s.course?s.course.name:s.courseId}</td>
+                    <td>${s.course&&s.course.teacher?s.course.teacher.name:'-'}</td>
+                    <td>${s.course?s.course.credits:'-'}</td>
+                    <td>${s.course?(s.course.schedule||'-'):'-'}</td>
+                    <td>${s.course?(s.course.classroom||'-'):'-'}</td>
+                    <td>${s.selectedAt?s.selectedAt.substring(0,10):'-'}</td>
+                    <td><button class="btn btn-sm btn-danger" onclick="dropCourse(${s.courseId},'${s.course?s.course.name:''}')">退课</button></td>
+                </tr>`).join('');
+        } else {
+            tbody.innerHTML = '<tr><td colspan="8"><div class="empty-state"><div class="empty-icon">📝</div><p>暂无已选课程</p></div></td></tr>';
+        }
+    } catch(e) { toast('加载失败', 'error'); }
+}
+
+async function dropCourse(courseId, courseName) {
+    if (!confirm('确定退选 "' + courseName + '" 吗？')) return;
+    try {
+        const r = await fetch(API + '/selections/drop?studentId=' + currentUser.id + '&courseId=' + courseId, { method: 'POST' });
+        const res = await r.json();
+        if (res.code===200) { loadMyCourses(); updateStats(); toast('退课成功', 'success'); }
+        else toast(res.message, 'error');
+    } catch(e) { toast('退课失败', 'error'); }
+}
+
+// ==================== Grades ====================
+async function loadGrades() {
+    try {
+        const r = await fetch(API + '/selections/student/' + currentUser.id);
+        const res = await r.json();
+        const tbody = document.getElementById('gradeTableBody');
+        if (res.code===200 && res.data.length>0) {
+            tbody.innerHTML = res.data.map(s => `
+                <tr>
+                    <td>${s.course?(s.course.code||'-'):'-'}</td>
+                    <td>${s.course?s.course.name:s.courseId}</td>
+                    <td>${s.course&&s.course.teacher?s.course.teacher.name:'-'}</td>
+                    <td>${s.course?s.course.credits:'-'}</td>
+                    <td><strong>${s.grade!=null?s.grade:'未录入'}</strong></td>
+                    <td><span class="badge ${s.status==='SELECTED'?'badge-success':s.status==='DROPPED'?'badge-default':'badge-info'}">${s.status==='SELECTED'?'在读':s.status==='DROPPED'?'已退':'结课'}</span></td>
+                    <td>${s.selectedAt?s.selectedAt.substring(0,10):'-'}</td>
+                </tr>`).join('');
+        } else {
+            tbody.innerHTML = '<tr><td colspan="7"><div class="empty-state"><div class="empty-icon">📄</div><p>暂无选课记录</p></div></td></tr>';
+        }
+    } catch(e) { toast('加载失败', 'error'); }
+}
+
+// ==================== Notices ====================
+async function loadNotices() {
+    try {
+        const r = await fetch(API + '/notices'); const res = await r.json();
+        const el = document.getElementById('noticeList');
+        if (res.code===200 && res.data.length>0) {
+            el.innerHTML = res.data.map(n => `
+                <div class="notice-item">
+                    <div class="notice-title">📢 ${n.title}</div>
+                    <div class="notice-content">${n.content||''}</div>
+                    <div class="notice-footer"><span>${n.publisher?n.publisher.name:''} · ${n.createdAt?n.createdAt.substring(0,16).replace('T',' '):''}</span></div>
+                </div>`).join('');
+        } else {
+            el.innerHTML = '<div class="empty-state"><div class="empty-icon">📭</div><p>暂无公告</p></div>';
+        }
+    } catch(e) { toast('加载失败', 'error'); }
+}
+
+// ==================== Password ====================
+function showPasswordModal() { document.getElementById('passwordModal').classList.add('active'); }
+function closePasswordModal() {
+    document.getElementById('passwordModal').classList.remove('active');
+    document.getElementById('oldPassword').value = '';
+    document.getElementById('newPassword').value = '';
+    document.getElementById('confirmPassword').value = '';
+}
+async function changePassword() {
+    const oldPwd = document.getElementById('oldPassword').value;
+    const newPwd = document.getElementById('newPassword').value;
+    const confirm = document.getElementById('confirmPassword').value;
+    if (!oldPwd || !newPwd) { toast('请填写完整信息', 'error'); return; }
+    if (newPwd.length < 6) { toast('新密码至少6位', 'error'); return; }
+    if (newPwd !== confirm) { toast('两次密码不一致', 'error'); return; }
+    try {
+        const r = await fetch(API + '/auth/password', {
+            method: 'PUT', headers: {'Content-Type':'application/json'},
+            body: JSON.stringify({ oldPassword: oldPwd, newPassword: newPwd })
+        });
+        const res = await r.json();
+        if (res.code===200) { closePasswordModal(); toast('密码修改成功', 'success'); }
+        else toast(res.message, 'error');
+    } catch(e) { toast('修改失败', 'error'); }
+}
+
+// Init
+document.addEventListener('DOMContentLoaded', () => { loadDashboard(); updateStats(); });
+</script>
+</body>
+</html>
